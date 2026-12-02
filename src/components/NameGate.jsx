@@ -4,19 +4,20 @@ import WaxSeal from './WaxSeal'
 import { TataDivider } from './Tata'
 
 /*
- * Lien général : l'invité tape son nom avant de voir quoi que ce soit.
+ * Lien général : l'invité tape son prénom avant de voir quoi que ce soit
+ * (et son nom de famille seulement si plusieurs invités ont ce prénom).
  * Nom sur la liste → on ouvre son invitation (enveloppe à son nom), sur le même lien.
  * Sinon → il reste sur cet écran, qui ne montre aucune information du faire-part.
  */
 export default function NameGate() {
   const [typed, setTyped] = useState('')
-  const [error, setError] = useState(null) // null | 'unknown' | 'ambiguous'
+  const [error, setError] = useState(null) // null | 'unknown' | 'ambiguous' | 'ambiguous-name'
 
   function open(e) {
     e.preventDefault()
     const found = findInvited(typed)
     if (!found?.person) {
-      setError(found?.ambiguous ? 'ambiguous' : 'unknown')
+      setError(!found ? 'unknown' : found.withName ? 'ambiguous-name' : 'ambiguous')
       return
     }
     openInvitation(found.person.invitation)
@@ -27,12 +28,12 @@ export default function NameGate() {
       <WaxSeal className="w-20 drop-shadow-[0_4px_6px_rgba(90,60,15,.35)]" />
       <h1 className="mt-6 font-script text-4xl leading-tight text-gold-foil">Bienvenue</h1>
       <p className="mt-4 max-w-xs font-serif text-lg leading-snug text-ink text-balance">
-        Merci d’indiquer votre prénom et votre nom pour ouvrir votre invitation.
+        Merci d’indiquer votre prénom pour ouvrir votre invitation.
       </p>
 
       <form onSubmit={open} className="mt-6 flex w-full max-w-xs flex-col items-center gap-5">
         <label className="block w-full">
-          <span className="sr-only">Votre prénom et votre nom</span>
+          <span className="sr-only">Votre prénom</span>
           <input
             type="text"
             value={typed}
@@ -40,8 +41,8 @@ export default function NameGate() {
               setTyped(e.target.value)
               setError(null)
             }}
-            placeholder="Prénom et nom"
-            autoComplete="name"
+            placeholder="Votre prénom"
+            autoComplete="given-name"
             maxLength={120}
             className="w-full rounded-full border border-gold/50 bg-ivory/70 px-5 py-3 text-center font-serif text-lg text-ink placeholder:text-ink-soft/60 focus:border-gold focus:outline-none"
           />
@@ -60,8 +61,10 @@ export default function NameGate() {
       {error && (
         <p className="mt-5 max-w-xs font-serif text-base text-ink text-balance" role="alert">
           {error === 'ambiguous'
-            ? 'Plusieurs invités portent un nom proche. Merci d’écrire votre prénom et votre nom complets.'
-            : 'Ce nom ne figure pas sur notre liste d’invités. Vérifiez l’orthographe de votre prénom et de votre nom.'}
+            ? 'Plusieurs invités portent ce prénom. Merci d’ajouter votre nom de famille.'
+            : error === 'ambiguous-name'
+              ? 'Plusieurs invités portent un nom proche. Merci d’écrire votre prénom complet et votre nom de famille.'
+              : 'Ce prénom ne figure pas sur notre liste d’invités. Vérifiez l’orthographe, ou ajoutez votre nom de famille.'}
         </p>
       )}
 

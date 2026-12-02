@@ -65,28 +65,44 @@ export const ACCESS_OK = GENERAL
 // true : lien général, mais nom pas encore saisi → écran NameGate.
 export const NEEDS_NAME = GENERAL && !GUEST
 
+// Titres ignorés pour reconnaître le prénom
+const TITLES = new Set(['abbe', 'epouse', 'madame', 'monsieur', 'mme', 'mlle', 'mademoiselle', 'pere', 'soeur'])
+
 // Toutes les personnes invitées, avec la clé de leur invitation.
 const ALL_PEOPLE = [...BY_SLUG.entries()].flatMap(([k, entry]) => {
   const name = typeof entry === 'string' ? entry : entry?.name
   if (!name) return []
   const people = peopleOf(entry, name)
-  return people.map((p) => ({ name: p, invitation: k }))
+  return people.map((p) => ({ name: p, invitation: k, all: words(p), given: givenWords(p) }))
 })
 
-const words = (s) => slug(s).split('-').filter(Boolean)
+function words(s) {
+  return slug(s).split('-').filter(Boolean)
+}
 
-// Retrouve la personne invitée correspondant au nom tapé sur le lien général.
-// L'ordre des mots, les accents et les majuscules sont ignorés ; il faut au moins
-// deux mots (prénom et nom) et une seule invitation possible.
-// Renvoie { person } , { ambiguous: true } ou null si le nom n'est pas sur la liste.
+// Mots du prénom : dans config.js, le nom de famille est écrit en MAJUSCULES
+// (« Marie-Sabine ADJAGNISSODE » → marie, sabine). Les titres sont ignorés.
+function givenWords(name) {
+  return name
+    .split(/\s+/)
+    .filter((w) => w !== w.toUpperCase())
+    .flatMap(words)
+    .filter((w) => !TITLES.has(w))
+}
+
+// Retrouve la personne invitée correspondant à ce qui est tapé sur le lien général.
+// Le prénom seul suffit s'il n'appartient qu'à une invitation ; sinon il faut
+// ajouter le nom de famille. L'ordre des mots, les accents et les majuscules sont ignorés.
+// Renvoie { person }, { ambiguous: true, withName } ou null si personne ne correspond.
 export function findInvited(typed) {
   const t = words(typed)
-  if (t.length < 2) return null
-  const matches = ALL_PEOPLE.filter((p) => {
-    const w = words(p.name)
-    return t.every((x) => w.includes(x))
-  })
-  // Plusieurs noms trouvés mais tous dans la même invitation (un couple) : on ouvre celle-là.
-  if (matches.length && matches.every((m) => m.invitation === matches[0].invitation)) return { person: matches[0] }
-  return matches.length > 1 ? { ambiguous: true } : null
+  if (!t.length) return null
+  const inside = (list) => t.every((x) => list.includes(x))
+  // Prénom seul (« Sabine », « Marie-Sabine ») ; sinon prénom et nom (au moins deux mots).
+  let matches = ALL_PEOPLE.filter((p) => inside(p.given))
+  if (!matches.length && t.length >= 2) matches = ALL_PEOPLE.filter((p) => inside(p.all))
+  if (!matches.length) return null
+  // Plusieurs personnes trouvées mais toutes dans la même invitation (un couple) : on ouvre celle-là.
+  if (matches.every((m) => m.invitation === matches[0].invitation)) return { person: matches[0] }
+  return { ambiguous: true, withName: t.length >= 2 }
 }
