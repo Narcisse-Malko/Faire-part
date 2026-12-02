@@ -21,15 +21,14 @@ export const DATE_LABEL = {
 }
 
 // Cible du compte à rebours (heure d'accueil des invités, UTC+1)
-export const EVENT_DATE = new Date('2027-02-04T14:30:00+01:00')
+export const EVENT_DATE = new Date('2027-02-04T09:00:00+01:00')
 
 // Programme de la journée. `icon` correspond à une clé de components/Icons.jsx
 export const PROGRAM = [
-  { time: '14h30', title: 'Accueil des invités', icon: 'welcome' },
-  { time: '15h00', title: 'Cérémonie civile', icon: 'rings' },
-  { time: '15h45', title: 'Séance photo', icon: 'camera' },
-  { time: '17h00', title: 'Cocktail', icon: 'glasses' },
-  { time: '19h30', title: 'Départ des mariés', icon: 'car' },
+  { time: '09h00-09h15', title: 'Arrivée des invités et des futurs époux', icon: 'welcome' },
+  { time: '09h30', title: 'Cérémonie civile', icon: 'rings' },
+  { time: '11h-11h30', title: 'Séance photos souvenirs', icon: 'camera' },
+  { time: '12h00', title: 'Cocktail déjeunatoire', icon: 'glasses' },
 ]
 
 // Confirmation de présence (RSVP)
@@ -75,7 +74,7 @@ export const GUESTS = {
   'madame-aliane': { name: 'Aliane BEÏDO', salutation: 'Chère' },
   'madame-lepajollec': { name: 'Elisabeth LEPAJOLLEC', salutation: 'Chère' },
   'monsieur-gasset': {name: 'Valentin GASSET', salutation: 'Cher'},
-  'couple-nouveau': { name: 'Narcisse NOUEMOU et Sidikatou ADJAGNISSODE', salutation: 'Chers' },
+  'couple-nouveau': { name: 'Narcisse NOUEMOU et Marie-Claire ADJAGNISSODE', salutation: 'Chers' },
   'madame-armelle': { name: 'Armelle KINHA', salutation: 'Chère' },
   'monsieur-diouf': {name: 'Léopold Khekhane DIOUF', salutation: 'Cher'},
   'abbe-loic': { name: 'Abbé Loïc Marcel AGLIGAN', salutation: 'Cher' },
