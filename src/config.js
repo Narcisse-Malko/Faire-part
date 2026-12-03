@@ -66,6 +66,7 @@ export const GUESTS = {
   'couple-nouemou': { name: 'Emmanuel NOUEMOU et Félicité CHABI', salutation: 'Chers' },
   'couple-montcho': { name: 'Eugène MONTCHO et Josiane MONTCHO', salutation: 'Chers' },
   'couple-gbovi': { name: 'Marc GBOVI et Leiseil GBOVI', salutation: 'Chers' },
+  'couple-gboyou': { name: 'Sègla GBOYOU et Marie-Louise GBOYOU', salutation: 'Chers' },
   'couple-adjagnissode': { name: 'Marcel ADJAGNISSODE et Marthe ADJAGNISSODE', salutation: 'Chers' },
   'couple-djima': { name: 'Pépé DJIMA et Mémé DJIMA', salutation: 'Chers' },
   'couple-adjagnissode-toussaint': { name: 'Toussaint ADJAGNISSODE et Aubierge ADJAGNISSODE', salutation: 'Chers' },
