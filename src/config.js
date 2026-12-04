@@ -82,6 +82,7 @@ export const GUESTS = {
   'abbe-providence': { name: 'Abbé Providence GBEHOUN', salutation: 'Cher' },
   'abbe-gilles': { name: 'Abbé Gilles HOUENOU', salutation: 'Cher' },
   'abbe-alexandre': { name: 'Abbé Alexandre HOUNTANGNI', salutation: 'Cher' },
+  'abbe-theodore': {name: 'Abbé Théodore GATIGLO' , Salutation: 'Cher'},
   'abbe-yannick': { name: 'Abbé Yannick Kévin AKPAOKA', salutation: 'Cher' },
 }
 
