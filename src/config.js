@@ -76,6 +76,7 @@ export const GUESTS = {
   'couple-sekou': { name: 'Janvier SEKOU et Son épouse', salutation: 'Chers' },
   'madame-nouemou': { name: 'Iphigénie CHODATON épouse NOUEMOU', salutation: 'Chère' },
   'madame-aliane': { name: 'Aliane BEÏDO', salutation: 'Chère' },
+  'monsieur-kededji': {name: 'Salvator KEDEDJI', salutation: 'Cher'},
   'monsieur-kouton': { name: 'Emmanuel KOUTON', salutation: 'Cher' },
   'madame-ahonoukoun': { name: 'Nadège AHONOUKOUN', salutation: 'Chère' },
   'couple-nouveau': { name: 'Narcisse NOUEMOU et Marie-Claire ADJAGNISSODE', salutation: 'Chers' },
