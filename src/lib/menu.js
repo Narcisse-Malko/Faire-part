@@ -45,6 +45,14 @@ export function loadMenu() {
   return request
 }
 
+// Un accompagnement réservé à un plat (colonne « Réservé au plat ») ne va qu'avec lui,
+// et ce plat ne se prend qu'avec lui : Sauce Légumes et Télibo.
+export function sidesFor(menu, plat) {
+  if (!plat) return []
+  const own = menu.accompagnements.filter((a) => menu.reserves[a] === plat)
+  return own.length ? own : menu.accompagnements.filter((a) => !menu.reserves[a])
+}
+
 export async function sendMenus(menus) {
   const res = await fetch(RSVP.endpoint, {
     method: 'POST',

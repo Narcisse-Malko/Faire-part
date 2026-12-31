@@ -11,7 +11,7 @@ const HEADERS = ['Date de réponse', 'Clé du lien', 'Invité', 'Réponse']
 
 const MENU_SPREADSHEET_ID = '1ujlspTNBRvc0aCan1Km3UNbeiYVDK7D_Wx4h5OArXNU'
 const CHOICES_TAB = 'Choix des invités' // Invité | Entrée | Plat | Accompagnement | Remarque | Réponse | Clé du lien
-const MENU_TAB = 'Menu' // Entrée | Plat | Accompagnement | Mise en bouche | Boissons
+const MENU_TAB = 'Menu' // Entrée | Plat | Accompagnement | Réservé au plat | Mise en bouche | Boissons
 const FIRST_ROW = 4 // première ligne d'invité dans CHOICES_TAB (et première ligne de plats dans MENU_TAB)
 const COL_NAME = 1
 const COL_NOTE = 5
@@ -101,8 +101,8 @@ function saveMenus(menus) {
   }))
   for (const m of list) {
     if (!m.key || !m.name) return { ok: false, error: 'Nom manquant' }
-    const valid =
-      menu.entrees.includes(m.choice[0]) && menu.plats.includes(m.choice[1]) && menu.accompagnements.includes(m.choice[2])
+    const [entree, plat, accompagnement] = m.choice
+    const valid = menu.entrees.includes(entree) && menu.plats.includes(plat) && sidesFor(menu, plat).includes(accompagnement)
     if (!m.noMeal && !valid) return { ok: false, error: 'Choix non reconnu' }
   }
 
@@ -121,9 +121,21 @@ function saveMenus(menus) {
 
 function readMenu(book) {
   const sheet = book.getSheetByName(MENU_TAB)
-  const values = sheet.getRange(FIRST_ROW, 1, sheet.getLastRow() - FIRST_ROW + 1, 5).getValues()
+  const values = sheet.getRange(FIRST_ROW, 1, sheet.getLastRow() - FIRST_ROW + 1, 6).getValues()
   const column = (c) => values.map((r) => String(r[c]).trim()).filter(Boolean)
-  return { entrees: column(0), plats: column(1), accompagnements: column(2), misesEnBouche: column(3), boissons: column(4) }
+  // { "Télibo": "Sauce Légumes" }
+  const reserves = {}
+  values.forEach((r) => {
+    if (r[2] && r[3]) reserves[String(r[2]).trim()] = String(r[3]).trim()
+  })
+  return { entrees: column(0), plats: column(1), accompagnements: column(2), reserves, misesEnBouche: column(4), boissons: column(5) }
+}
+
+// Un accompagnement réservé à un plat ne va qu'avec lui, et ce plat ne se prend qu'avec lui.
+// (Même règle côté site : src/lib/menu.js)
+function sidesFor(menu, plat) {
+  const own = menu.accompagnements.filter((a) => menu.reserves[a] === plat)
+  return own.length ? own : menu.accompagnements.filter((a) => !menu.reserves[a])
 }
 
 function readRows(sheet) {

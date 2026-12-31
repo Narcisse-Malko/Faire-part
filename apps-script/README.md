@@ -42,6 +42,8 @@ https://docs.google.com/spreadsheets/d/1ujlspTNBRvc0aCan1Km3UNbeiYVDK7D_Wx4h5OAr
   à chaque personne présente, enfants compris (case « Bébé, pas de repas à prévoir »).
 - Les plats affichés sur le site sont lus dans l'onglet **Menu** de la feuille.
   Un plat ajouté doit aussi l'être dans **Récapitulatif cuisine** et dans les listes déroulantes.
+- Colonne **Réservé au plat** de l'onglet Menu : l'accompagnement ne va qu'avec ce plat, et
+  inversement (Télibo et Sauce Légumes). Les duos (« Alloco + Frites ») sont des accompagnements comme les autres.
 - Une personne « Présent » reçoit une ligne dans **Choix des invités** ; si elle passe
   « Absent », sa ligne est vidée. Ne pas modifier la colonne **Clé du lien**, ni déplacer les colonnes.
 

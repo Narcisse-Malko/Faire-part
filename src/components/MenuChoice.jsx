@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { loadMenu, readMenus, saveMenus, sendMenus } from '../lib/menu'
+import { loadMenu, readMenus, saveMenus, sendMenus, sidesFor } from '../lib/menu'
 import GoldButton from './GoldButton'
 
 /*
@@ -10,18 +10,20 @@ import GoldButton from './GoldButton'
  */
 
 const COURSES = [
-  { id: 'entree', label: 'Entrée', options: 'entrees' },
-  { id: 'plat', label: 'Plat', options: 'plats' },
-  { id: 'accompagnement', label: 'Accompagnement', options: 'accompagnements' },
+  { id: 'entree', label: 'Entrée', options: (menu) => menu.entrees },
+  { id: 'plat', label: 'Plat', options: (menu) => menu.plats },
+  // Les accompagnements proposés dépendent du plat choisi
+  { id: 'accompagnement', label: 'Accompagnement', options: (menu, choice) => sidesFor(menu, choice.plat) },
 ]
 
-const isComplete = (c, menu) => !!c && (c.noMeal || COURSES.every(({ id, options }) => (menu ? menu[options].includes(c[id]) : c[id])))
+const isComplete = (c, menu) => !!c && (c.noMeal || COURSES.every(({ id, options }) => (menu ? options(menu, c).includes(c[id]) : c[id])))
 
 function Course({ course, group, options, value, onChange, disabled }) {
   return (
     <fieldset className="mt-4" disabled={disabled}>
       <legend className="mx-auto font-display text-[0.62rem] tracking-[0.2em] uppercase text-gold-dark">{course.label}</legend>
       <div className="mt-2 flex flex-wrap justify-center gap-2">
+        {options.length === 0 && <p className="font-serif text-base italic text-ink-soft">Choisissez d’abord votre plat.</p>}
         {options.map((o) => (
           <label key={o} className="cursor-pointer">
             <input type="radio" name={`${group}-${course.id}`} value={o} checked={value === o} onChange={() => onChange(o)} className="peer sr-only" />
@@ -36,7 +38,15 @@ function Course({ course, group, options, value, onChange, disabled }) {
 }
 
 function DinerCard({ diner, menu, choice, onChange, disabled, showName }) {
-  const set = (patch) => onChange({ ...choice, ...patch })
+  const set = (patch) => {
+    const next = { ...choice, ...patch }
+    // Changement de plat : on garde l'accompagnement s'il convient, on le choisit d'office s'il est seul possible.
+    if (patch.plat) {
+      const sides = sidesFor(menu, patch.plat)
+      if (!sides.includes(next.accompagnement)) next.accompagnement = sides.length === 1 ? sides[0] : undefined
+    }
+    onChange(next)
+  }
   return (
     <div className="rounded-[6px] bg-ivory/60 px-4 py-5 ring-1 ring-gold/30">
       {showName && <p className="font-serif text-xl leading-tight text-ink">{diner.name}</p>}
@@ -49,7 +59,7 @@ function DinerCard({ diner, menu, choice, onChange, disabled, showName }) {
       {!choice.noMeal && (
         <>
           {COURSES.map((c) => (
-            <Course key={c.id} course={c} group={diner.key} options={menu[c.options]} value={choice[c.id]} disabled={disabled} onChange={(v) => set({ [c.id]: v })} />
+            <Course key={c.id} course={c} group={diner.key} options={c.options(menu, choice)} value={choice[c.id]} disabled={disabled} onChange={(v) => set({ [c.id]: v })} />
           ))}
           <input
             type="text"
