@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { loadMenu, readMenus, saveMenus, sendMenus, sidesFor } from '../lib/menu'
+import { loadMenu, readMenus, saveMenu, sendMenu, sidesFor } from '../lib/menu'
 import GoldButton from './GoldButton'
 
 /*
  * Choix du menu, proposé dès que la présence est confirmée.
  * Chaque personne présente (enfants compris) compose son repas : une entrée,
- * un plat, un accompagnement. Un seul envoi pour toute l'invitation.
- * `diners` : [{ key, name, child }]
+ * un plat, un accompagnement. Chaque menu s'envoie séparément : dans un couple,
+ * chacun peut choisir le sien depuis son propre téléphone.
+ * `diners` : [{ key, name, child, partner }] ; `partner` = l'autre personne du couple,
+ * dont le menu reste replié (elle peut le choisir elle-même).
  */
 
 const COURSES = [
@@ -37,7 +39,9 @@ function Course({ course, group, options, value, onChange, disabled }) {
   )
 }
 
-function DinerCard({ diner, menu, choice, onChange, disabled, showName }) {
+const linkClass = 'font-serif text-base italic text-ink-soft underline decoration-gold/50 underline-offset-4 hover:text-ink'
+
+function DinerFields({ diner, menu, choice, onChange, disabled }) {
   const set = (patch) => {
     const next = { ...choice, ...patch }
     // Changement de plat : on garde l'accompagnement s'il convient, on le choisit d'office s'il est seul possible.
@@ -48,8 +52,7 @@ function DinerCard({ diner, menu, choice, onChange, disabled, showName }) {
     onChange(next)
   }
   return (
-    <div className="rounded-[6px] bg-ivory/60 px-4 py-5 ring-1 ring-gold/30">
-      {showName && <p className="font-serif text-xl leading-tight text-ink">{diner.name}</p>}
+    <>
       {diner.child && (
         <label className="mt-2 inline-flex cursor-pointer items-center gap-2 py-1 font-serif text-base italic text-ink-soft">
           <input type="checkbox" checked={!!choice.noMeal} disabled={disabled} onChange={(e) => set({ noMeal: e.target.checked })} className="h-4 w-4 accent-gold-dark" />
@@ -73,38 +76,26 @@ function DinerCard({ diner, menu, choice, onChange, disabled, showName }) {
           />
         </>
       )}
-    </div>
+    </>
   )
 }
 
-export default function MenuChoice({ diners }) {
-  const [saved, setSaved] = useState(readMenus)
-  const [draft, setDraft] = useState(readMenus)
+// Le menu d'une personne : replié, à composer, ou déjà envoyé.
+function DinerMenu({ diner, menu, loadError, reload, showName }) {
+  const [saved, setSaved] = useState(() => readMenus()[diner.key])
+  const [draft, setDraft] = useState(() => saved || {})
   const [editing, setEditing] = useState(false)
-  const [menu, setMenu] = useState(null)
-  const [loadError, setLoadError] = useState(false)
+  const [open, setOpen] = useState(!diner.partner)
   const [status, setStatus] = useState('idle') // idle | sending | error
-
-  const several = diners.length > 1
   const sending = status === 'sending'
-  const done = diners.every((d) => isComplete(saved[d.key])) && !editing
-
-  function load() {
-    setLoadError(false)
-    loadMenu().then(setMenu, () => setLoadError(true))
-  }
-  useEffect(() => {
-    if (!done && !menu) load()
-  }, [done])
 
   async function submit() {
     if (sending) return
     setStatus('sending')
-    const choices = Object.fromEntries(diners.map((d) => [d.key, draft[d.key]]))
     try {
-      await sendMenus(diners.map((d) => ({ key: d.key, guest: d.child ? `${d.name} (enfant)` : d.name, ...choices[d.key] })))
-      saveMenus(choices)
-      setSaved(choices)
+      await sendMenu({ ...draft, key: diner.key, guest: diner.child ? `${diner.name} (enfant)` : diner.name })
+      saveMenu(diner.key, draft)
+      setSaved(draft)
       setEditing(false)
       setStatus('idle')
     } catch {
@@ -112,83 +103,97 @@ export default function MenuChoice({ diners }) {
     }
   }
 
-  const title = <h3 className="font-script text-4xl leading-tight text-gold-dark">{several ? 'Vos menus' : 'Votre menu'}</h3>
-
-  // ——— Choix déjà envoyés ———
-  if (done) {
-    return (
-      <div className="mt-10">
-        {title}
-        <p className="mt-2 font-serif text-lg text-ink">C’est noté, merci.</p>
-        <ul className="mx-auto mt-4 max-w-xs space-y-3">
-          {diners.map((d) => {
-            const c = saved[d.key]
-            return (
-              <li key={d.key} className="border-b border-gold/20 pb-3 font-serif text-base leading-snug last:border-b-0">
-                {several && <p className="text-ink-soft italic">{d.name}</p>}
-                <p className="text-ink">{c.noMeal ? 'Pas de repas à prévoir' : `${c.entree}, ${c.plat}, ${c.accompagnement}`}</p>
-                {!c.noMeal && c.remarque && <p className="text-ink-soft">{c.remarque}</p>}
-              </li>
-            )
-          })}
-        </ul>
+  let content
+  if (isComplete(saved) && !editing) {
+    content = (
+      <>
+        <p className="mt-1 font-serif text-base italic text-ink-soft">C’est noté, merci.</p>
+        <p className="mt-1 font-serif text-lg leading-snug text-ink text-balance">
+          {saved.noMeal ? 'Pas de repas à prévoir' : `${saved.entree}, ${saved.plat}, ${saved.accompagnement}`}
+        </p>
+        {!saved.noMeal && saved.remarque && <p className="font-serif text-base text-ink-soft">{saved.remarque}</p>}
         <button
           type="button"
+          aria-label={`Modifier le menu de ${diner.name}`}
           onClick={() => {
             setDraft(saved)
             setEditing(true)
           }}
-          className="mt-4 font-serif text-base italic text-ink-soft underline decoration-gold/50 underline-offset-4 hover:text-ink"
+          className={`mt-3 ${linkClass}`}
         >
-          Modifier {several ? 'nos menus' : 'mon menu'}
+          Modifier ce menu
+        </button>
+      </>
+    )
+  } else if (!open) {
+    content = (
+      <>
+        <p className="mt-1 font-serif text-base italic leading-snug text-ink-soft text-balance">Peut choisir son menu depuis son propre téléphone.</p>
+        <button type="button" aria-label={`Choisir le menu de ${diner.name}`} onClick={() => setOpen(true)} className={`mt-2 ${linkClass}`}>
+          Choisir à sa place
+        </button>
+      </>
+    )
+  } else if (!menu) {
+    content = loadError ? (
+      <div role="alert">
+        <p className="mt-2 font-serif text-lg text-ink">Le menu n’a pas pu être chargé.</p>
+        <button type="button" onClick={reload} className={`mt-2 ${linkClass}`}>
+          Réessayer
         </button>
       </div>
+    ) : (
+      <p className="mt-2 font-serif text-lg italic text-ink-soft" role="status">Chargement du menu…</p>
     )
-  }
-
-  if (!menu) {
-    return (
-      <div className="mt-10">
-        {title}
-        {loadError ? (
-          <div role="alert">
-            <p className="mt-3 font-serif text-lg text-ink">Le menu n’a pas pu être chargé.</p>
-            <button type="button" onClick={load} className="mt-2 font-serif text-base italic text-ink-soft underline decoration-gold/50 underline-offset-4 hover:text-ink">
-              Réessayer
-            </button>
-          </div>
-        ) : (
-          <p className="mt-3 font-serif text-lg italic text-ink-soft" role="status">Chargement du menu…</p>
+  } else {
+    content = (
+      <>
+        <DinerFields diner={diner} menu={menu} choice={draft} onChange={setDraft} disabled={sending} />
+        <div className="mt-5">
+          <GoldButton onClick={submit} disabled={sending || !isComplete(draft, menu)}>
+            {sending ? 'Envoi…' : showName ? 'Envoyer ce menu' : 'Envoyer mon menu'}
+          </GoldButton>
+        </div>
+        {status === 'error' && (
+          <p className="mt-4 font-serif text-base text-ink" role="alert">
+            Le menu n’a pas pu être envoyé. Vérifiez votre connexion et réessayez.
+          </p>
         )}
-      </div>
+      </>
     )
   }
 
-  const complete = diners.every((d) => isComplete(draft[d.key], menu))
-  const forAll = [...menu.misesEnBouche, ...menu.boissons]
+  return (
+    <div className="rounded-[6px] bg-ivory/60 px-4 py-5 ring-1 ring-gold/30">
+      {showName && <p className="font-serif text-xl leading-tight text-ink">{diner.name}</p>}
+      {content}
+    </div>
+  )
+}
+
+export default function MenuChoice({ diners }) {
+  const [menu, setMenu] = useState(null)
+  const [loadError, setLoadError] = useState(false)
+  const several = diners.length > 1
+
+  function load() {
+    setLoadError(false)
+    loadMenu().then(setMenu, () => setLoadError(true))
+  }
+  useEffect(load, [])
+
+  const forAll = menu ? [...menu.misesEnBouche, ...menu.boissons] : []
   return (
     <div className="mt-10">
-      {title}
-      <p className="mt-2 font-serif text-lg leading-snug text-ink text-balance">
-        Composez {several ? 'le repas de chacun' : 'votre repas'} : une entrée, un plat et un accompagnement.
-      </p>
+      <h3 className="font-script text-4xl leading-tight text-gold-dark">{several ? 'Vos menus' : 'Votre menu'}</h3>
+      <p className="mt-2 font-serif text-lg leading-snug text-ink text-balance">Une entrée, un plat et un accompagnement au choix.</p>
       <div className="mt-5 space-y-4">
         {diners.map((d) => (
-          <DinerCard key={d.key} diner={d} menu={menu} choice={draft[d.key] || {}} disabled={sending} showName={several} onChange={(c) => setDraft((all) => ({ ...all, [d.key]: c }))} />
+          <DinerMenu key={d.key} diner={d} menu={menu} loadError={loadError} reload={load} showName={several} />
         ))}
       </div>
       {forAll.length > 0 && (
         <p className="mt-5 font-serif text-base italic leading-snug text-ink-soft text-balance">Servis à tous : {forAll.join(', ')}.</p>
-      )}
-      <div className="mt-6">
-        <GoldButton onClick={submit} disabled={sending || !complete}>
-          {sending ? 'Envoi…' : several ? 'Envoyer nos menus' : 'Envoyer mon menu'}
-        </GoldButton>
-      </div>
-      {status === 'error' && (
-        <p className="mt-4 font-serif text-base text-ink" role="alert">
-          Le menu n’a pas pu être envoyé. Vérifiez votre connexion et réessayez.
-        </p>
       )}
     </div>
   )

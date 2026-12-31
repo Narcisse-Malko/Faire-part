@@ -27,6 +27,7 @@ const rawParam = typeof window === 'undefined' ? '' : slug(new URLSearchParams(w
 export const GENERAL = !!LINKS.generalCode && rawParam === slug(LINKS.generalCode)
 
 const SESSION_KEY = 'invitation'
+const PERSON_KEY = 'invitation:personne'
 
 function readKey() {
   if (!GENERAL) return null
@@ -39,9 +40,11 @@ function readKey() {
 }
 
 // Ouvre l'invitation trouvée par NameGate (recharge la page sur le même lien).
-export function openInvitation(key) {
+// `person` : la personne du couple qui a tapé son prénom, ou null si on ne sait pas laquelle.
+export function openInvitation(key, person) {
   try {
     sessionStorage.setItem(SESSION_KEY, key)
+    sessionStorage.setItem(PERSON_KEY, person || '')
   } catch {
     /* stockage bloqué : rien à faire */
   }
@@ -56,10 +59,22 @@ function readGuest(key) {
   return { name, salutation: entry?.salutation || defaultSalutation(name), people: peopleOf(entry, name), hosts: !!entry?.hosts }
 }
 
+function readPerson() {
+  try {
+    const p = sessionStorage.getItem(PERSON_KEY)
+    return GUEST?.people.includes(p) ? p : null
+  } catch {
+    return null
+  }
+}
+
 const key = readKey()
 export const GUEST = readGuest(key)
 // Clé de l'invitation reconnue (sert aussi de clé dans la feuille Google), ou null.
 export const GUEST_KEY = GUEST ? key : null
+// Personne qui consulte le faire-part, parmi GUEST.people (null si inconnue).
+// Dans un couple, chacun répond et choisit son menu depuis son propre téléphone.
+export const ME = readPerson()
 // false : lien non valide, rien du faire-part n'est affiché.
 export const ACCESS_OK = GENERAL
 // true : lien général, mais nom pas encore saisi → écran NameGate.
@@ -93,7 +108,7 @@ function givenWords(name) {
 // Retrouve la personne invitée correspondant à ce qui est tapé sur le lien général.
 // Le prénom seul suffit s'il n'appartient qu'à une invitation ; sinon il faut
 // ajouter le nom de famille. L'ordre des mots, les accents et les majuscules sont ignorés.
-// Renvoie { person }, { ambiguous: true, withName } ou null si personne ne correspond.
+// Renvoie { person, exact } (exact : une seule personne correspond), { ambiguous: true, withName } ou null si personne ne correspond.
 export function findInvited(typed) {
   const t = words(typed)
   if (!t.length) return null
@@ -103,6 +118,6 @@ export function findInvited(typed) {
   if (!matches.length && t.length >= 2) matches = ALL_PEOPLE.filter((p) => inside(p.all))
   if (!matches.length) return null
   // Plusieurs personnes trouvées mais toutes dans la même invitation (un couple) : on ouvre celle-là.
-  if (matches.every((m) => m.invitation === matches[0].invitation)) return { person: matches[0] }
+  if (matches.every((m) => m.invitation === matches[0].invitation)) return { person: matches[0], exact: matches.length === 1 }
   return { ambiguous: true, withName: t.length >= 2 }
 }

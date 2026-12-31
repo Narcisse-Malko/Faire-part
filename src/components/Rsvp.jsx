@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { RSVP } from '../config'
-import { GUEST, GUEST_KEY } from '../lib/guest'
+import { GUEST, GUEST_KEY, ME } from '../lib/guest'
 import { slug } from '../lib/slug'
 import { ScriptName } from '../lib/caps'
 import { forgetMenus, readMenus } from '../lib/menu'
@@ -10,8 +10,9 @@ import MenuChoice from './MenuChoice'
 /*
  * Confirmation de présence.
  * Invitation à une personne : un clic sur « Je confirme » ou « Je ne pourrai pas venir ».
- * Invitation à plusieurs personnes (couple…) : chacune choisit présent ou absent,
- * puis un seul envoi. Chaque personne a sa propre ligne dans la feuille Google,
+ * Invitation à plusieurs personnes (couple…) : chacune peut répondre pour elle seule,
+ * depuis son propre téléphone, ou pour les deux. Seules les réponses nouvelles ou
+ * modifiées sont envoyées, pour ne pas écraser celle donnée par l'autre. Chaque personne a sa propre ligne dans la feuille Google,
  * sous la clé « <clé du lien>/<nom> », pour compter les présents nominativement.
  * Elles peuvent aussi inscrire leurs enfants (clé « <clé du lien>/enfant-<prénom> »).
  * Dès que la présence est confirmée, chacun compose son menu (components/MenuChoice.jsx).
@@ -20,6 +21,9 @@ import MenuChoice from './MenuChoice'
 
 const PEOPLE = GUEST ? GUEST.people : null
 const MULTI = PEOPLE && PEOPLE.length > 1
+// La personne qui consulte la page d'abord, l'autre ensuite
+const ORDERED = PEOPLE && ME ? [ME, ...PEOPLE.filter((p) => p !== ME)] : PEOPLE
+const isPartner = (p) => !!ME && p !== ME
 const STORAGE_KEY = `rsvp:${GUEST_KEY || 'general'}`
 const CHILDREN_KEY = `${STORAGE_KEY}:enfants`
 const MAX_CHILDREN = 8
@@ -205,13 +209,13 @@ export default function Rsvp() {
         await post(GUEST_KEY, PEOPLE[0], result[PEOPLE[0]] === 'yes')
       } else {
         await Promise.all([
-          ...PEOPLE.map((p) => post(personKey(p), p, result[p] === 'yes')),
-          ...kids.map((c) => post(childKey(c), `${c} (enfant)`, true, { noMeal: !!menus[childKey(c)]?.noMeal })),
+          ...PEOPLE.filter((p) => result[p] && result[p] !== answers?.[p]).map((p) => post(personKey(p), p, result[p] === 'yes')),
+          ...kids.filter((k) => !savedChildren.some((c) => slug(c) === slug(k))).map((c) => post(childKey(c), `${c} (enfant)`, true, { noMeal: !!menus[childKey(c)]?.noMeal })),
           ...removed.map((c) => post(childKey(c), `${c} (enfant)`, false)),
         ])
       }
       save(result, kids)
-      forgetMenus([...PEOPLE.filter((p) => result[p] !== 'yes').map(personKey), ...removed.map(childKey)])
+      forgetMenus([...PEOPLE.filter((p) => result[p] === 'no').map(personKey), ...removed.map(childKey)])
       setAnswers(result)
       setSavedChildren(kids)
       setChildren(kids)
@@ -264,14 +268,15 @@ export default function Rsvp() {
   if (GUEST.hosts) {
     return (
       <div className="mx-auto max-w-sm text-center">
-        <MenuChoice diners={PEOPLE.map((p) => ({ key: personKey(p), name: p }))} />
+        <MenuChoice diners={ORDERED.map((p) => ({ key: personKey(p), name: p, partner: isPartner(p) }))} />
       </div>
     )
   }
 
   // ——— Réponse déjà envoyée ———
   if (answers && !editing) {
-    const values = Object.values(answers)
+    const answered = ORDERED.filter((p) => answers[p])
+    const values = answered.map((p) => answers[p])
     const anyYes = values.includes('yes')
     const allYes = values.every((v) => v === 'yes')
     const message = !anyYes
@@ -281,19 +286,19 @@ export default function Rsvp() {
         : 'Vos réponses sont bien enregistrées. Nous avons hâte de célébrer ce jour avec vous.'
 
     const diners = [
-      ...PEOPLE.filter((p) => answers[p] === 'yes').map((p) => ({ key: personKey(p), name: p })),
+      ...ORDERED.filter((p) => answers[p] === 'yes').map((p) => ({ key: personKey(p), name: p, partner: isPartner(p) })),
       ...(MULTI && anyYes ? savedChildren : []).map((c) => ({ key: childKey(c), name: c, child: true })),
     ]
 
     return (
       <div className="mx-auto max-w-sm text-center">
         <p className="font-script text-4xl leading-tight text-gold-dark text-balance">
-          Merci{GUEST && <> <ScriptName text={GUEST.name} /></>} !
+          Merci <ScriptName text={answered.length === PEOPLE.length ? GUEST.name : answered.join(' et ')} /> !
         </p>
         <p className="mt-4 font-serif text-lg leading-snug text-ink text-balance">{message}</p>
         {MULTI && (
           <ul className="mx-auto mt-5 max-w-xs space-y-1.5">
-            {PEOPLE.map((p) => (
+            {answered.map((p) => (
               <li key={p} className="flex items-baseline justify-between gap-3 border-b border-gold/20 pb-1.5 font-serif text-base">
                 <span className="text-ink">{p}</span>
                 <span className={`font-display text-[0.6rem] tracking-[0.14em] uppercase ${answers[p] === 'yes' ? 'text-gold-dark' : 'text-ink-soft'}`}>
@@ -320,7 +325,7 @@ export default function Rsvp() {
           }}
           className="mt-6 font-serif text-base italic text-ink-soft underline decoration-gold/50 underline-offset-4 hover:text-ink"
         >
-          Modifier {MULTI ? 'nos réponses' : 'ma réponse'}
+          {MULTI && answered.length < PEOPLE.length ? 'Modifier ou compléter' : `Modifier ${MULTI ? 'nos réponses' : 'ma réponse'}`}
         </button>
         {anyYes && <MenuChoice diners={diners} />}
         {anyYes && <GiftNote />}
@@ -330,13 +335,13 @@ export default function Rsvp() {
 
   // ——— Invitation à plusieurs : un choix par personne ———
   if (MULTI) {
-    const complete = PEOPLE.every((p) => draft[p] === 'yes' || draft[p] === 'no')
+    const chosen = ORDERED.filter((p) => draft[p])
     return (
       <div className="mx-auto max-w-sm text-center">
         {intro}
-        <p className="mt-5 font-serif text-base italic text-ink-soft">Une réponse pour chacun, s'il vous plaît :</p>
+        <p className="mt-5 font-serif text-base italic text-ink-soft">Chacun peut répondre depuis son propre téléphone, ou l’un de vous pour les deux.</p>
         <div className="mx-auto mt-2 max-w-xs rounded-[6px] bg-ivory/60 px-4 ring-1 ring-gold/30">
-          {PEOPLE.map((p) => (
+          {ORDERED.map((p) => (
             <PersonChoice key={p} name={p} value={draft[p]} disabled={sending} onChange={(v) => setDraft((d) => ({ ...d, [p]: v }))} />
           ))}
         </div>
@@ -344,8 +349,8 @@ export default function Rsvp() {
           <ChildrenEditor list={children} setList={setChildren} pending={pendingChild} setPending={setPendingChild} disabled={sending} />
         )}
         <div className="mt-8">
-          <GoldButton onClick={() => submit(Object.fromEntries(PEOPLE.map((p) => [p, draft[p]])))} disabled={sending || !complete}>
-            {sending ? 'Envoi…' : 'Envoyer nos réponses'}
+          <GoldButton onClick={() => submit(Object.fromEntries(chosen.map((p) => [p, draft[p]])))} disabled={sending || !chosen.length}>
+            {sending ? 'Envoi…' : chosen.length > 1 ? 'Envoyer nos réponses' : 'Envoyer ma réponse'}
           </GoldButton>
         </div>
         {errorMessage}

@@ -20,7 +20,7 @@ export default function NameGate() {
       setError(!found ? 'unknown' : found.withName ? 'ambiguous-name' : 'ambiguous')
       return
     }
-    openInvitation(found.person.invitation)
+    openInvitation(found.person.invitation, found.exact ? found.person.name : null)
   }
 
   return (
