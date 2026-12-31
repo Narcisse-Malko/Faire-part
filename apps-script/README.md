@@ -39,7 +39,8 @@ https://docs.google.com/spreadsheets/d/1ujlspTNBRvc0aCan1Km3UNbeiYVDK7D_Wx4h5OAr
 ## Choix des menus
 
 - Un couple répond ensemble sur un seul téléphone, ou chacun depuis le sien : seuls les menus remplis
-  sont envoyés. Si une personne reçoit deux réponses, la dernière compte.
+  sont envoyés. Le site relit la feuille : un menu déjà choisi sur
+  l'autre téléphone est verrouillé, seule la personne concernée peut le modifier.
 - Une fois la présence confirmée, le site propose une entrée, un plat et un accompagnement
   à chaque personne présente, enfants compris (case « Bébé, pas de repas à prévoir »).
 - Les plats affichés sur le site sont lus dans l'onglet **Menu** de la feuille.

@@ -18,9 +18,12 @@ const COL_NOTE = 5
 const COL_KEY = 7
 
 // Le site lit ici les plats proposés : modifier l'onglet « Menu » suffit à changer le site.
-function doGet() {
+// Avec ?cles=…, il apprend aussi qui a déjà répondu (jamais les plats ni les remarques).
+function doGet(e) {
   try {
-    return reply({ ok: true, menu: readMenu(SpreadsheetApp.openById(MENU_SPREADSHEET_ID)) })
+    const book = SpreadsheetApp.openById(MENU_SPREADSHEET_ID)
+    const keys = String((e && e.parameter && e.parameter.cles) || '').split(',').map(cleanKey).filter(Boolean).slice(0, 20)
+    return reply({ ok: true, menu: readMenu(book), people: keys.length ? readPeople(book, keys) : {} })
   } catch (err) {
     return reply({ ok: false, error: String(err) })
   }
@@ -37,6 +40,28 @@ function doPost(e) {
   } finally {
     lock.releaseLock()
   }
+}
+
+// { "<clé>": { presence: 'yes' | 'no' | null, menu: true | false } }
+function readPeople(book, keys) {
+  const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheets()[0]
+  const last = sheet.getLastRow()
+  const answers = last > 1 ? sheet.getRange(2, 2, last - 1, 3).getValues() : []
+  const rows = readRows(book.getSheetByName(CHOICES_TAB))
+  const people = {}
+  keys.forEach((key) => {
+    const answer = answers.find((r) => r[0] === key)
+    people[key] = {
+      presence: answer ? (answer[2] === 'Présent' ? 'yes' : 'no') : null,
+      menu: hasMenu(rows, key),
+    }
+  })
+  return people
+}
+
+function hasMenu(rows, key) {
+  const own = rows.filter((r) => r[COL_KEY - 1] === key)
+  return own.length > 0 && own.every((r) => r[1] && r[2] && r[3])
 }
 
 // ——— Présence ———
@@ -96,6 +121,7 @@ function saveMenus(menus) {
     key: cleanKey(m.key),
     name: clean(m.guest, 120),
     noMeal: !!m.noMeal,
+    ifEmpty: !!m.ifEmpty, // ne pas remplacer un menu déjà choisi depuis un autre téléphone
     choice: [String(m.entree || ''), String(m.plat || ''), String(m.accompagnement || '')],
     note: clean(m.remarque, 200),
   }))
@@ -107,7 +133,12 @@ function saveMenus(menus) {
   }
 
   const sheet = book.getSheetByName(CHOICES_TAB)
+  const kept = []
   for (const m of list) {
+    if (m.ifEmpty && hasMenu(readRows(sheet), m.key)) {
+      kept.push(m.key)
+      continue
+    }
     if (m.noMeal) {
       freeRows(sheet, m.key)
       continue
@@ -116,7 +147,7 @@ function saveMenus(menus) {
       sheet.getRange(row, 2, 1, 4).setValues([[...m.choice, m.note]])
     }
   }
-  return { ok: true }
+  return { ok: true, kept }
 }
 
 function readMenu(book) {

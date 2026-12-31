@@ -34,20 +34,15 @@ export function forgetMenus(keys) {
   saveMenus(menus)
 }
 
-// Les plats viennent de l'onglet « Menu » de la feuille Google (doGet dans apps-script/Code.gs).
-let request = null
-export function loadMenu() {
-  request ??= fetch(RSVP.endpoint)
-    .then((res) => res.json())
-    .then((data) => {
-      if (!data.ok) throw new Error(data.error)
-      return data.menu
-    })
-    .catch((err) => {
-      request = null // permet de réessayer
-      throw err
-    })
-  return request
+// Lit dans les feuilles Google (doGet dans apps-script/Code.gs) :
+// - menu : les plats proposés ;
+// - people : { "<clé>": { presence: 'yes' | 'no' | null, menu: bool } }, pour savoir
+//   ce qui a déjà été répondu depuis un autre téléphone.
+export async function loadStatus(keys) {
+  const res = await fetch(`${RSVP.endpoint}?cles=${encodeURIComponent(keys.join(','))}`)
+  const data = await res.json()
+  if (!data.ok) throw new Error(data.error)
+  return { menu: data.menu, people: data.people || {} }
 }
 
 // Un accompagnement réservé à un plat (colonne « Réservé au plat ») ne va qu'avec lui,
@@ -58,6 +53,7 @@ export function sidesFor(menu, plat) {
   return own.length ? own : menu.accompagnements.filter((a) => !menu.reserves[a])
 }
 
+// Renvoie les clés des personnes dont le menu, déjà choisi ailleurs, a été conservé.
 export async function sendMenus(menus) {
   const res = await fetch(RSVP.endpoint, {
     method: 'POST',
@@ -66,4 +62,5 @@ export async function sendMenus(menus) {
   })
   const data = await res.json()
   if (!data.ok) throw new Error(data.error)
+  return data.kept || []
 }

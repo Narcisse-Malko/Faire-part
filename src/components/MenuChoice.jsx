@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { loadMenu, mergeMenus, readMenus, sendMenus, sidesFor } from '../lib/menu'
+import { useState } from 'react'
+import { mergeMenus, readMenus, sendMenus, sidesFor } from '../lib/menu'
 import GoldButton from './GoldButton'
 
 /*
@@ -8,7 +8,9 @@ import GoldButton from './GoldButton'
  * un plat, un accompagnement. Un couple peut remplir ses menus ensemble et les
  * envoyer d'un coup, ou chacun le sien depuis son propre téléphone : le bouton
  * envoie les menus remplis et laisse de côté ceux qui n'ont pas été commencés.
- * `diners` : [{ key, name, child }]
+ * `diners` : [{ key, name, child, partner }] (partner : l'autre personne du couple)
+ * `people` : ce que la feuille Google sait déjà. Un menu choisi depuis un autre
+ * téléphone est verrouillé ; seule la personne concernée peut le modifier.
  */
 
 const COURSES = [
@@ -81,25 +83,19 @@ function DinerFields({ diner, menu, choice, onChange, disabled }) {
   )
 }
 
-export default function MenuChoice({ diners }) {
+export default function MenuChoice({ diners, menu, people, loadError, reload, onChosen }) {
   const [saved, setSaved] = useState(readMenus) // menus envoyés depuis cet appareil
   const [drafts, setDrafts] = useState({}) // menus en cours de saisie
-  const [menu, setMenu] = useState(null)
-  const [loadError, setLoadError] = useState(false)
+  const [replacing, setReplacing] = useState({}) // menus choisis ailleurs que la personne veut changer
   const [status, setStatus] = useState('idle') // idle | sending | error
 
   const several = diners.length > 1
   const sending = status === 'sending'
 
-  function load() {
-    setLoadError(false)
-    loadMenu().then(setMenu, () => setLoadError(true))
-  }
-  useEffect(load, [])
-
   // Un menu déjà envoyé s'affiche en résumé, sauf si on est en train de le modifier.
   const isSent = (d) => isComplete(saved[d.key]) && !drafts[d.key]
-  const toFill = diners.filter((d) => !isSent(d))
+  const isElsewhere = (d) => !!people[d.key]?.menu && !isComplete(saved[d.key]) && !replacing[d.key]
+  const toFill = diners.filter((d) => !isSent(d) && !isElsewhere(d))
   const ready = menu ? toFill.filter((d) => isComplete(drafts[d.key], menu)) : []
   const unfinished = toFill.filter((d) => isStarted(drafts[d.key]) && !ready.includes(d))
 
@@ -108,10 +104,22 @@ export default function MenuChoice({ diners }) {
     setStatus('sending')
     const choices = Object.fromEntries(ready.map((d) => [d.key, drafts[d.key]]))
     try {
-      await sendMenus(ready.map((d) => ({ ...choices[d.key], key: d.key, guest: d.child ? `${d.name} (enfant)` : d.name })))
+      const kept = await sendMenus(
+        ready.map((d) => ({
+          ...choices[d.key],
+          key: d.key,
+          guest: d.child ? `${d.name} (enfant)` : d.name,
+          // Choisi entre-temps sur l'autre téléphone : la feuille garde le premier choix.
+          ifEmpty: !replacing[d.key] && !isComplete(saved[d.key]),
+        })),
+      )
+      const sentKeys = Object.keys(choices)
+      kept.forEach((key) => delete choices[key])
       mergeMenus(choices)
       setSaved((all) => ({ ...all, ...choices }))
-      setDrafts((all) => Object.fromEntries(Object.entries(all).filter(([key]) => !choices[key])))
+      setDrafts((all) => Object.fromEntries(Object.entries(all).filter(([key]) => !sentKeys.includes(key))))
+      setReplacing({})
+      onChosen(sentKeys)
       setStatus('idle')
     } catch {
       setStatus('error')
@@ -134,7 +142,7 @@ export default function MenuChoice({ diners }) {
           {loadError ? (
             <div role="alert">
               <p className="font-serif text-lg text-ink">Le menu n’a pas pu être chargé.</p>
-              <button type="button" onClick={load} className={`mt-2 ${linkClass}`}>
+              <button type="button" onClick={reload} className={`mt-2 ${linkClass}`}>
                 Réessayer
               </button>
             </div>
@@ -147,7 +155,8 @@ export default function MenuChoice({ diners }) {
       <div className="mt-5 space-y-4">
         {diners.map((d) => {
           const sent = isSent(d)
-          if (!sent && !menu) return null
+          const elsewhere = !sent && isElsewhere(d)
+          if (!sent && !elsewhere && !menu) return null
           const c = saved[d.key]
           return (
             <div key={d.key} className="rounded-[6px] bg-ivory/60 px-4 py-5 ring-1 ring-gold/30">
@@ -168,6 +177,24 @@ export default function MenuChoice({ diners }) {
                   >
                     Modifier ce menu
                   </button>
+                </>
+              ) : elsewhere ? (
+                <>
+                  <p className="mt-1 font-serif text-lg leading-snug text-ink">Menu déjà choisi</p>
+                  {!d.partner && (
+                    <button
+                      type="button"
+                      aria-label={`Modifier le menu de ${d.name}`}
+                      disabled={sending}
+                      onClick={() => {
+                        setDrafts((all) => ({ ...all, [d.key]: {} }))
+                        setReplacing((all) => ({ ...all, [d.key]: true }))
+                      }}
+                      className={`mt-2 ${linkClass}`}
+                    >
+                      Modifier ce menu
+                    </button>
+                  )}
                 </>
               ) : (
                 <DinerFields diner={d} menu={menu} choice={drafts[d.key] || {}} disabled={sending} onChange={(v) => setDrafts((all) => ({ ...all, [d.key]: v }))} />

@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RSVP } from '../config'
 import { GUEST, GUEST_KEY, ME } from '../lib/guest'
 import { slug } from '../lib/slug'
 import { ScriptName } from '../lib/caps'
-import { forgetMenus, readMenus } from '../lib/menu'
+import { forgetMenus, loadStatus, readMenus } from '../lib/menu'
 import GoldButton, { MailIcon } from './GoldButton'
 import MenuChoice from './MenuChoice'
 
@@ -12,7 +12,9 @@ import MenuChoice from './MenuChoice'
  * Invitation à une personne : un clic sur « Je confirme » ou « Je ne pourrai pas venir ».
  * Invitation à plusieurs personnes (couple…) : chacune peut répondre pour elle seule,
  * depuis son propre téléphone, ou pour les deux. Seules les réponses nouvelles ou
- * modifiées sont envoyées, pour ne pas écraser celle donnée par l'autre. Chaque personne a sa propre ligne dans la feuille Google,
+ * modifiées sont envoyées, pour ne pas écraser celle donnée par l'autre, et la page relit
+ * la feuille Google pour afficher ce qui a été répondu depuis un autre téléphone.
+ * Chaque personne a sa propre ligne dans cette feuille,
  * sous la clé « <clé du lien>/<nom> », pour compter les présents nominativement.
  * Elles peuvent aussi inscrire leurs enfants (clé « <clé du lien>/enfant-<prénom> »).
  * Dès que la présence est confirmée, chacun compose son menu (components/MenuChoice.jsx).
@@ -67,6 +69,7 @@ function save(v, children) {
 }
 
 const personKey = (person) => (MULTI ? `${GUEST_KEY}/${slug(person)}` : GUEST_KEY)
+const isPartner = (p) => !!ME && p !== ME
 const childKey = (child) => `${GUEST_KEY}/enfant-${slug(child)}`
 // Évite les doublons « Léa » / « lea »
 const addUnique = (list, child) => (child && !list.some((c) => slug(c) === slug(child)) ? [...list, child] : list)
@@ -194,7 +197,52 @@ export default function Rsvp() {
   const [pendingChild, setPendingChild] = useState('')
   const [editing, setEditing] = useState(false)
 
+  const [remote, setRemote] = useState({ menu: null, people: {}, error: false, checked: false }) // ce que dit la feuille
+  const version = useRef(0) // change à chaque envoi : une lecture commencée avant est périmée
+
   const sending = status === 'sending'
+
+  // Relit la feuille : plats proposés, présences et menus déjà enregistrés.
+  function refresh() {
+    if (!RSVP.endpoint || !PEOPLE) return
+    const v = version.current
+    setRemote((r) => ({ ...r, error: false }))
+    loadStatus([...PEOPLE.map(personKey), ...readSavedChildren().map(childKey)]).then(
+      ({ menu, people }) => {
+        if (v !== version.current) return setRemote((r) => ({ ...r, menu, checked: true }))
+        setRemote({ menu, people, error: false, checked: true })
+        const known = Object.fromEntries(PEOPLE.filter((p) => people[personKey(p)]?.presence).map((p) => [p, people[personKey(p)].presence]))
+        if (Object.keys(known).length) {
+          setAnswers((a) => ({ ...a, ...known }))
+          setDraft((d) => ({ ...known, ...d }))
+        }
+      },
+      () => setRemote((r) => ({ ...r, error: true, checked: true })),
+    )
+  }
+  useEffect(() => {
+    refresh()
+    // Connexion lente : on n'attend pas la feuille plus de 6 secondes pour afficher le formulaire.
+    const timer = setTimeout(() => setRemote((r) => ({ ...r, checked: true })), 6000)
+    // Retour sur la page : l'autre a peut-être répondu entre-temps.
+    const onVisible = () => document.visibilityState === 'visible' && refresh()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
+
+  const menuProps = {
+    menu: remote.menu,
+    people: remote.people,
+    loadError: remote.error,
+    reload: refresh,
+    onChosen: (keys) => {
+      version.current++
+      setRemote((r) => ({ ...r, people: { ...r.people, ...Object.fromEntries(keys.map((k) => [k, { ...r.people[k], menu: true }])) } }))
+    },
+  }
 
   async function submit(result) {
     if (sending) return
@@ -203,6 +251,7 @@ export default function Rsvp() {
     const removed = MULTI ? savedChildren.filter((c) => !kids.some((k) => slug(k) === slug(c))) : []
     const menus = readMenus()
     setStatus('sending')
+    version.current++
     try {
       if (!MULTI) {
         await post(GUEST_KEY, PEOPLE[0], result[PEOPLE[0]] === 'yes')
@@ -214,7 +263,10 @@ export default function Rsvp() {
         ])
       }
       save(result, kids)
-      forgetMenus([...PEOPLE.filter((p) => result[p] === 'no').map(personKey), ...removed.map(childKey)])
+      const gone = [...PEOPLE.filter((p) => result[p] === 'no').map(personKey), ...removed.map(childKey)]
+      forgetMenus(gone)
+      setRemote((r) => ({ ...r, people: Object.fromEntries(Object.entries(r.people).filter(([key]) => !gone.includes(key))) }))
+      version.current++
       setAnswers(result)
       setSavedChildren(kids)
       setChildren(kids)
@@ -267,13 +319,13 @@ export default function Rsvp() {
   if (GUEST.hosts) {
     return (
       <div className="mx-auto max-w-sm text-center">
-        <MenuChoice diners={ORDERED.map((p) => ({ key: personKey(p), name: p }))} />
+        <MenuChoice {...menuProps} diners={ORDERED.map((p) => ({ key: personKey(p), name: p, partner: isPartner(p) }))} />
       </div>
     )
   }
 
   // ——— Réponse déjà envoyée ———
-  if (answers && !editing) {
+  if (answers && !editing && (!ME || answers[ME])) {
     const answered = ORDERED.filter((p) => answers[p])
     const values = answered.map((p) => answers[p])
     const anyYes = values.includes('yes')
@@ -285,7 +337,7 @@ export default function Rsvp() {
         : 'Vos réponses sont bien enregistrées. Nous avons hâte de célébrer ce jour avec vous.'
 
     const diners = [
-      ...ORDERED.filter((p) => answers[p] === 'yes').map((p) => ({ key: personKey(p), name: p })),
+      ...ORDERED.filter((p) => answers[p] === 'yes').map((p) => ({ key: personKey(p), name: p, partner: isPartner(p) })),
       ...(MULTI && anyYes ? savedChildren : []).map((c) => ({ key: childKey(c), name: c, child: true })),
     ]
 
@@ -326,10 +378,14 @@ export default function Rsvp() {
         >
           {MULTI && answered.length < PEOPLE.length ? 'Modifier ou compléter' : `Modifier ${MULTI ? 'nos réponses' : 'ma réponse'}`}
         </button>
-        {anyYes && <MenuChoice diners={diners} />}
+        {anyYes && <MenuChoice {...menuProps} diners={diners} />}
         {anyYes && <GiftNote />}
       </div>
     )
+  }
+
+  if (!remote.checked && !editing) {
+    return <p className="text-center font-serif text-lg italic text-ink-soft" role="status">Un instant…</p>
   }
 
   // ——— Invitation à plusieurs : un choix par personne ———
