@@ -53,7 +53,7 @@ function readGuest(key) {
   const entry = BY_SLUG.get(key)
   const name = typeof entry === 'string' ? entry : entry?.name
   if (!name) return null
-  return { name, salutation: entry?.salutation || defaultSalutation(name), people: peopleOf(entry, name) }
+  return { name, salutation: entry?.salutation || defaultSalutation(name), people: peopleOf(entry, name), hosts: !!entry?.hosts }
 }
 
 const key = readKey()

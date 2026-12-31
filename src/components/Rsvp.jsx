@@ -260,6 +260,15 @@ export default function Rsvp() {
     )
   }
 
+  // ——— Les mariés : pas de présence à confirmer, seulement leur menu ———
+  if (GUEST.hosts) {
+    return (
+      <div className="mx-auto max-w-sm text-center">
+        <MenuChoice diners={PEOPLE.map((p) => ({ key: personKey(p), name: p }))} />
+      </div>
+    )
+  }
+
   // ——— Réponse déjà envoyée ———
   if (answers && !editing) {
     const values = Object.values(answers)

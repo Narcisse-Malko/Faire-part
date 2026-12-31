@@ -11,7 +11,7 @@ import WaxSeal from './components/WaxSeal'
 import { TataFrieze, TataDivider, ChevronBand } from './components/Tata'
 import { useReveal } from './lib/useReveal'
 import { COUPLE, DRESS_CODE } from './config'
-import { ACCESS_OK, NEEDS_NAME } from './lib/guest'
+import { ACCESS_OK, GUEST, NEEDS_NAME } from './lib/guest'
 import NameGate from './components/NameGate'
 import couplePhoto from './assets/couple.jpg'
 
@@ -125,7 +125,7 @@ export default function App() {
         <TataDivider className="mx-auto max-w-xs" />
 
         {/* 6. Confirmation de présence */}
-        <Section kicker="Répondez s'il vous plaît" title="Serez-vous là ?">
+        <Section kicker={GUEST.hosts ? 'Le déjeuner' : "Répondez s'il vous plaît"} title={GUEST.hosts ? 'À vous de choisir' : 'Serez-vous là ?'}>
           <Rsvp />
         </Section>
 

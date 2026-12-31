@@ -61,6 +61,8 @@ export const LINKS = {
 // Par défaut : « Chère » pour Famille/Madame/Mme/Mlle, « Chers » si le nom
 // contient « et » ou « & », sinon « Cher ».
 export const GUESTS = {
+  // Les mariés : `hosts` saute la confirmation de présence, ils choisissent directement leur menu.
+  'couple-maries': { name: 'Narcisse NOUEMOU et Marie-Claire ADJAGNISSODE', salutation: 'Chers', hosts: true },
   'Madame Marie-Sabine ADJAGNISSODE': { name: 'Marie-Sabine ADJAGNISSODE', salutation: 'Chère' },
   'madame-marie-ornellie': { name: 'Marie-Ornellie ADJAGNISSODE', salutation: 'Chère' },
   'couple-nouemou': { name: 'Emmanuel NOUEMOU et Félicité TCHABI', salutation: 'Chers' },
