@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { RSVP } from '../config'
-import { GUEST, GUEST_KEY, ME } from '../lib/guest'
+import { FIRST_STATUS, GUEST, GUEST_KEY, keyOf, ME } from '../lib/guest'
 import { slug } from '../lib/slug'
 import { ScriptName } from '../lib/caps'
 import { forgetMenus, loadStatus, readMenus } from '../lib/menu'
@@ -68,11 +68,20 @@ function save(v, children) {
   }
 }
 
-const personKey = (person) => (MULTI ? `${GUEST_KEY}/${slug(person)}` : GUEST_KEY)
+const personKey = (person) => keyOf(GUEST_KEY, PEOPLE, person)
 const isPartner = (p) => !!ME && p !== ME
 const childKey = (child) => `${GUEST_KEY}/enfant-${slug(child)}`
 // Évite les doublons « Léa » / « lea »
 const addUnique = (list, child) => (child && !list.some((c) => slug(c) === slug(child)) ? [...list, child] : list)
+
+// Présences déjà inscrites dans la feuille : { "Nom": "yes" | "no" }
+const knownAnswers = (people) =>
+  Object.fromEntries(PEOPLE.filter((p) => people[personKey(p)]?.presence).map((p) => [p, people[personKey(p)].presence]))
+
+function firstAnswers() {
+  const all = { ...readSaved(), ...(FIRST_STATUS ? knownAnswers(FIRST_STATUS.people) : null) }
+  return Object.keys(all).length ? all : null
+}
 
 async function post(key, name, attending, extra) {
   const res = await fetch(RSVP.endpoint, {
@@ -188,16 +197,17 @@ function ChildrenEditor({ list, setList, pending, setPending, disabled }) {
   )
 }
 
-export default function Rsvp() {
-  const [answers, setAnswers] = useState(readSaved) // réponses envoyées
-  const [draft, setDraft] = useState(() => readSaved() || {}) // choix en cours (invitation à plusieurs)
+// `direct` : la personne avait déjà confirmé, le menu passe en premier.
+export default function Rsvp({ direct = false }) {
+  const [answers, setAnswers] = useState(firstAnswers) // réponses envoyées
+  const [draft, setDraft] = useState(() => firstAnswers() || {}) // choix en cours (invitation à plusieurs)
   const [status, setStatus] = useState('idle') // idle | sending | error
   const [savedChildren, setSavedChildren] = useState(readSavedChildren) // enfants envoyés
   const [children, setChildren] = useState(readSavedChildren) // enfants en cours de saisie
   const [pendingChild, setPendingChild] = useState('')
   const [editing, setEditing] = useState(false)
 
-  const [remote, setRemote] = useState({ menu: null, people: {}, error: false, checked: false }) // ce que dit la feuille
+  const [remote, setRemote] = useState({ menu: null, people: {}, error: false, checked: !!FIRST_STATUS, ...FIRST_STATUS }) // ce que dit la feuille
   const version = useRef(0) // change à chaque envoi : une lecture commencée avant est périmée
 
   const sending = status === 'sending'
@@ -211,7 +221,7 @@ export default function Rsvp() {
       ({ menu, people }) => {
         if (v !== version.current) return setRemote((r) => ({ ...r, menu, checked: true }))
         setRemote({ menu, people, error: false, checked: true })
-        const known = Object.fromEntries(PEOPLE.filter((p) => people[personKey(p)]?.presence).map((p) => [p, people[personKey(p)].presence]))
+        const known = knownAnswers(people)
         if (Object.keys(known).length) {
           setAnswers((a) => ({ ...a, ...known }))
           setDraft((d) => ({ ...known, ...d }))
@@ -341,9 +351,12 @@ export default function Rsvp() {
       ...(MULTI && anyYes ? savedChildren : []).map((c) => ({ key: childKey(c), name: c, child: true })),
     ]
 
+    const menuFirst = direct && anyYes
+
     return (
       <div className="mx-auto max-w-sm text-center">
-        <p className="font-script text-4xl leading-tight text-gold-dark text-balance">
+        {menuFirst && <MenuChoice {...menuProps} diners={diners} />}
+        <p className={`font-script ${menuFirst ? 'mt-14' : ''} text-4xl leading-tight text-gold-dark text-balance`}>
           Merci <ScriptName text={answered.length === PEOPLE.length ? GUEST.name : answered.join(' et ')} /> !
         </p>
         <p className="mt-4 font-serif text-lg leading-snug text-ink text-balance">{message}</p>
@@ -378,7 +391,7 @@ export default function Rsvp() {
         >
           {MULTI && answered.length < PEOPLE.length ? 'Modifier ou compléter' : `Modifier ${MULTI ? 'nos réponses' : 'ma réponse'}`}
         </button>
-        {anyYes && <MenuChoice {...menuProps} diners={diners} />}
+        {anyYes && !menuFirst && <MenuChoice {...menuProps} diners={diners} />}
         {anyYes && <GiftNote />}
       </div>
     )

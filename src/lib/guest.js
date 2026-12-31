@@ -28,6 +28,8 @@ export const GENERAL = !!LINKS.generalCode && rawParam === slug(LINKS.generalCod
 
 const SESSION_KEY = 'invitation'
 const PERSON_KEY = 'invitation:personne'
+const DIRECT_KEY = 'invitation:directe'
+const STATUS_KEY = 'invitation:statut'
 
 function readKey() {
   if (!GENERAL) return null
@@ -41,10 +43,14 @@ function readKey() {
 
 // Ouvre l'invitation trouvée par NameGate (recharge la page sur le même lien).
 // `person` : la personne du couple qui a tapé son prénom, ou null si on ne sait pas laquelle.
-export function openInvitation(key, person) {
+// `direct` : présence déjà confirmée, on arrive au choix du menu sans passer par l'enveloppe.
+// `status` : ce que NameGate vient de lire dans la feuille, pour ne pas le redemander.
+export function openInvitation(key, person, direct, status) {
   try {
     sessionStorage.setItem(SESSION_KEY, key)
     sessionStorage.setItem(PERSON_KEY, person || '')
+    sessionStorage.setItem(DIRECT_KEY, direct ? '1' : '')
+    sessionStorage.setItem(STATUS_KEY, status ? JSON.stringify(status) : '')
   } catch {
     /* stockage bloqué : rien à faire */
   }
@@ -68,6 +74,25 @@ function readPerson() {
   }
 }
 
+function readDirect() {
+  try {
+    return !!GUEST && sessionStorage.getItem(DIRECT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function readStatus() {
+  try {
+    return (GUEST && JSON.parse(sessionStorage.getItem(STATUS_KEY) || 'null')) || null
+  } catch {
+    return null
+  }
+}
+
+// Clé d'une personne dans la feuille Google : « <invitation>/<nom> » dans un couple.
+export const keyOf = (invitation, people, person) => (people.length > 1 ? `${invitation}/${slug(person)}` : invitation)
+
 const key = readKey()
 export const GUEST = readGuest(key)
 // Clé de l'invitation reconnue (sert aussi de clé dans la feuille Google), ou null.
@@ -75,6 +100,17 @@ export const GUEST_KEY = GUEST ? key : null
 // Personne qui consulte le faire-part, parmi GUEST.people (null si inconnue).
 // Dans un couple, chacun répond et choisit son menu depuis son propre téléphone.
 export const ME = readPerson()
+// true : la personne a déjà confirmé, elle arrive directement au choix du menu.
+export const DIRECT = readDirect()
+export const FIRST_STATUS = readStatus()
+// « Revoir le faire-part » : retour au parcours complet, y compris si on recharge la page.
+export function leaveDirect() {
+  try {
+    sessionStorage.setItem(DIRECT_KEY, '')
+  } catch {
+    /* stockage bloqué : rien à faire */
+  }
+}
 // false : lien non valide, rien du faire-part n'est affiché.
 export const ACCESS_OK = GENERAL
 // true : lien général, mais nom pas encore saisi → écran NameGate.
@@ -88,7 +124,7 @@ const ALL_PEOPLE = [...BY_SLUG.entries()].flatMap(([k, entry]) => {
   const name = typeof entry === 'string' ? entry : entry?.name
   if (!name) return []
   const people = peopleOf(entry, name)
-  return people.map((p) => ({ name: p, invitation: k, all: words(p), given: givenWords(p) }))
+  return people.map((p) => ({ name: p, invitation: k, people, hosts: !!entry?.hosts, all: words(p), given: givenWords(p) }))
 })
 
 function words(s) {
