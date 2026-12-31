@@ -3,6 +3,9 @@ import { RSVP } from '../config'
 import { GUEST, GUEST_KEY } from '../lib/guest'
 import { slug } from '../lib/slug'
 import { ScriptName } from '../lib/caps'
+import { forgetMenus, readMenus } from '../lib/menu'
+import GoldButton, { MailIcon } from './GoldButton'
+import MenuChoice from './MenuChoice'
 
 /*
  * Confirmation de présence.
@@ -11,6 +14,7 @@ import { ScriptName } from '../lib/caps'
  * puis un seul envoi. Chaque personne a sa propre ligne dans la feuille Google,
  * sous la clé « <clé du lien>/<nom> », pour compter les présents nominativement.
  * Elles peuvent aussi inscrire leurs enfants (clé « <clé du lien>/enfant-<prénom> »).
+ * Dès que la présence est confirmée, chacun compose son menu (components/MenuChoice.jsx).
  * (Le lien général passe d'abord par components/NameGate.jsx, qui ouvre l'invitation de la personne.)
  */
 
@@ -27,10 +31,18 @@ function readSaved() {
     if (!raw) return null
     if (raw === 'yes' || raw === 'no') return PEOPLE && !MULTI ? { [PEOPLE[0]]: raw } : null // ancien format
     const v = JSON.parse(raw)
-    return v && typeof v === 'object' ? v : null
+    return v && typeof v === 'object' ? withCurrentNames(v) : null
   } catch {
     return null
   }
+}
+
+// Un nom corrigé dans config.js après la réponse (« CHABI » → « TCHABI ») :
+// on retrouve la réponse de la personne par sa position dans l'invitation.
+function withCurrentNames(saved) {
+  const values = Object.values(saved)
+  if (!PEOPLE || values.length !== PEOPLE.length) return saved
+  return Object.fromEntries(PEOPLE.map((p, i) => [p, saved[p] ?? values[i]]))
 }
 
 function readSavedChildren() {
@@ -51,41 +63,20 @@ function save(v, children) {
   }
 }
 
+const personKey = (person) => (MULTI ? `${GUEST_KEY}/${slug(person)}` : GUEST_KEY)
 const childKey = (child) => `${GUEST_KEY}/enfant-${slug(child)}`
 // Évite les doublons « Léa » / « lea »
 const addUnique = (list, child) => (child && !list.some((c) => slug(c) === slug(child)) ? [...list, child] : list)
 
-async function post(key, name, attending) {
+async function post(key, name, attending, extra) {
   const res = await fetch(RSVP.endpoint, {
     method: 'POST',
     // text/plain évite la requête préalable CORS que Google Apps Script refuse
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ key, name, attending }),
+    body: JSON.stringify({ key, name, attending, ...extra }),
   })
   const data = await res.json()
   if (!data.ok) throw new Error(data.error)
-}
-
-const MailIcon = () => (
-  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 7 h18 v12 H3 Z" />
-    <path d="M3 7 l9 7 l9 -7" />
-  </svg>
-)
-
-function GoldButton({ children, ...props }) {
-  return (
-    <button
-      type="button"
-      {...props}
-      className="group inline-block rounded-full bg-gradient-to-br from-gold-light via-gold to-gold-dark p-[1.5px] shadow-[0_12px_24px_-12px_rgba(110,80,30,.7)] transition-transform duration-300 hover:-translate-y-0.5 active:scale-[.98] disabled:opacity-60 disabled:hover:translate-y-0"
-    >
-      <span className="flex items-center gap-3 rounded-full bg-gradient-to-br from-[#d9b55c] to-[#a87d2b] px-6 py-3.5 text-ivory">
-        <MailIcon />
-        <span className="whitespace-nowrap font-display text-[0.72rem] tracking-[0.14em] uppercase">{children}</span>
-      </span>
-    </button>
-  )
 }
 
 function GiftNote() {
@@ -207,18 +198,20 @@ export default function Rsvp() {
     // Enfants : inscrits seulement si au moins un parent vient ; ceux retirés passent « Absent ».
     const kids = MULTI && Object.values(result).includes('yes') ? addUnique(children, pendingChild.trim()) : []
     const removed = MULTI ? savedChildren.filter((c) => !kids.some((k) => slug(k) === slug(c))) : []
+    const menus = readMenus()
     setStatus('sending')
     try {
       if (!MULTI) {
         await post(GUEST_KEY, PEOPLE[0], result[PEOPLE[0]] === 'yes')
       } else {
         await Promise.all([
-          ...PEOPLE.map((p) => post(`${GUEST_KEY}/${slug(p)}`, p, result[p] === 'yes')),
-          ...kids.map((c) => post(childKey(c), `${c} (enfant)`, true)),
+          ...PEOPLE.map((p) => post(personKey(p), p, result[p] === 'yes')),
+          ...kids.map((c) => post(childKey(c), `${c} (enfant)`, true, { noMeal: !!menus[childKey(c)]?.noMeal })),
           ...removed.map((c) => post(childKey(c), `${c} (enfant)`, false)),
         ])
       }
       save(result, kids)
+      forgetMenus([...PEOPLE.filter((p) => result[p] !== 'yes').map(personKey), ...removed.map(childKey)])
       setAnswers(result)
       setSavedChildren(kids)
       setChildren(kids)
@@ -278,6 +271,11 @@ export default function Rsvp() {
         ? 'Votre présence est bien confirmée. Nous avons hâte de célébrer ce jour avec vous.'
         : 'Vos réponses sont bien enregistrées. Nous avons hâte de célébrer ce jour avec vous.'
 
+    const diners = [
+      ...PEOPLE.filter((p) => answers[p] === 'yes').map((p) => ({ key: personKey(p), name: p })),
+      ...(MULTI && anyYes ? savedChildren : []).map((c) => ({ key: childKey(c), name: c, child: true })),
+    ]
+
     return (
       <div className="mx-auto max-w-sm text-center">
         <p className="font-script text-4xl leading-tight text-gold-dark text-balance">
@@ -304,7 +302,6 @@ export default function Rsvp() {
             ))}
           </ul>
         )}
-        {anyYes && <GiftNote />}
         <button
           type="button"
           onClick={() => {
@@ -316,6 +313,8 @@ export default function Rsvp() {
         >
           Modifier {MULTI ? 'nos réponses' : 'ma réponse'}
         </button>
+        {anyYes && <MenuChoice diners={diners} />}
+        {anyYes && <GiftNote />}
       </div>
     )
   }

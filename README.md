@@ -34,6 +34,7 @@ Le bouton rond en bas à droite permet de la couper.
 - `components/Envelope.jsx` : écran d'accueil, enveloppe et animation d'ouverture
 - `components/WaxSeal.jsx` : cachet de cire N&M en SVG
 - `components/FloralArch.jsx` : arche florale reposant sur deux tours Tata
+- `components/Rsvp.jsx` et `MenuChoice.jsx` : confirmation de présence, puis choix du menu
 - `components/ScratchDate.jsx` : carte à gratter en canvas
 - `components/Timeline.jsx` et `Icons.jsx` : programme de la journée
 - `components/Countdown.jsx` : compte à rebours

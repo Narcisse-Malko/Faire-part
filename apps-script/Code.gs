@@ -1,51 +1,185 @@
 /**
- * Reçoit les confirmations de présence du faire-part et les inscrit
- * dans la feuille « Mariage – Confirmations de présence ».
+ * Reçoit les réponses du faire-part et les inscrit dans deux feuilles :
+ *  - « Mariage – Confirmations de présence » : présent ou absent ;
+ *  - « Mariage – Choix des menus » : entrée, plat et accompagnement de chacun.
  *
- * Installation : voir apps-script/README.md
+ * Installation et mise à jour : voir apps-script/README.md
  */
 
 const SPREADSHEET_ID = '1tQ1rClNL1xG7f8rty1my779-DuorSv6_obKhO_Q4r_g'
 const HEADERS = ['Date de réponse', 'Clé du lien', 'Invité', 'Réponse']
 
+const MENU_SPREADSHEET_ID = '1ujlspTNBRvc0aCan1Km3UNbeiYVDK7D_Wx4h5OArXNU'
+const CHOICES_TAB = 'Choix des invités' // Invité | Entrée | Plat | Accompagnement | Remarque | Réponse | Clé du lien
+const MENU_TAB = 'Menu' // Entrée | Plat | Accompagnement | Mise en bouche | Boissons
+const FIRST_ROW = 4 // première ligne d'invité dans CHOICES_TAB (et première ligne de plats dans MENU_TAB)
+const COL_NAME = 1
+const COL_NOTE = 5
+const COL_KEY = 7
+
+// Le site lit ici les plats proposés : modifier l'onglet « Menu » suffit à changer le site.
+function doGet() {
+  try {
+    return reply({ ok: true, menu: readMenu(SpreadsheetApp.openById(MENU_SPREADSHEET_ID)) })
+  } catch (err) {
+    return reply({ ok: false, error: String(err) })
+  }
+}
+
 function doPost(e) {
   const lock = LockService.getScriptLock()
-  lock.waitLock(10000)
   try {
+    lock.waitLock(20000)
     const data = JSON.parse(e.postData.contents)
-    const name = String(data.name || '').trim().slice(0, 120)
-    const key = String(data.key || '').trim().toLowerCase().slice(0, 80)
-    if (!name) return reply({ ok: false, error: 'Nom manquant' })
-    const answer = data.attending ? 'Présent' : 'Absent'
-
-    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheets()[0]
-    if (sheet.getLastRow() === 0 || sheet.getRange(1, 1).getValue() === '') {
-      sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold')
-      sheet.setFrozenRows(1)
-    }
-
-    const row = [new Date(), key, name, answer]
-
-    // Un invité nominatif qui change d'avis : on met à jour sa ligne au lieu d'en ajouter une.
-    if (key) {
-      const last = sheet.getLastRow()
-      if (last > 1) {
-        const keys = sheet.getRange(2, 2, last - 1, 1).getValues()
-        const i = keys.findIndex((r) => r[0] === key)
-        if (i !== -1) {
-          sheet.getRange(i + 2, 1, 1, row.length).setValues([row])
-          return reply({ ok: true, updated: true })
-        }
-      }
-    }
-
-    sheet.appendRow(row)
-    return reply({ ok: true })
+    return reply(data.action === 'menu' ? saveMenus(data.menus) : saveAnswer(data))
   } catch (err) {
     return reply({ ok: false, error: String(err) })
   } finally {
     lock.releaseLock()
   }
+}
+
+// ——— Présence ———
+
+function saveAnswer(data) {
+  const name = clean(data.name, 120)
+  const key = cleanKey(data.key)
+  if (!name) return { ok: false, error: 'Nom manquant' }
+  const answer = data.attending ? 'Présent' : 'Absent'
+
+  const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheets()[0]
+  if (sheet.getLastRow() === 0 || sheet.getRange(1, 1).getValue() === '') {
+    sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold')
+    sheet.setFrozenRows(1)
+  }
+
+  const row = [new Date(), key, name, answer]
+  let updated = false
+
+  // Un invité nominatif qui change d'avis : on met à jour sa ligne au lieu d'en ajouter une.
+  const last = sheet.getLastRow()
+  if (key && last > 1) {
+    const keys = sheet.getRange(2, 2, last - 1, 1).getValues()
+    const i = keys.findIndex((r) => r[0] === key)
+    if (i !== -1) {
+      sheet.getRange(i + 2, 1, 1, row.length).setValues([row])
+      updated = true
+    }
+  }
+  if (!updated) sheet.appendRow(row)
+
+  // La présence est enregistrée : un souci sur la feuille des menus ne doit pas la faire échouer.
+  try {
+    if (key) syncMenuRow(key, name, !!data.attending && !data.noMeal)
+  } catch (err) {
+    console.error(err)
+  }
+  return { ok: true, updated }
+}
+
+// Présent : la personne a sa ligne dans la feuille des menus. Absent : sa ligne est libérée.
+function syncMenuRow(key, name, eats) {
+  const sheet = SpreadsheetApp.openById(MENU_SPREADSHEET_ID).getSheetByName(CHOICES_TAB)
+  if (eats) ensureRows(sheet, key, name)
+  else freeRows(sheet, key)
+}
+
+// ——— Menu ———
+
+function saveMenus(menus) {
+  if (!Array.isArray(menus) || !menus.length || menus.length > 12) return { ok: false, error: 'Menu manquant' }
+  const book = SpreadsheetApp.openById(MENU_SPREADSHEET_ID)
+  const menu = readMenu(book)
+
+  // Tout est vérifié avant d'écrire quoi que ce soit.
+  const list = menus.map((m) => ({
+    key: cleanKey(m.key),
+    name: clean(m.guest, 120),
+    noMeal: !!m.noMeal,
+    choice: [String(m.entree || ''), String(m.plat || ''), String(m.accompagnement || '')],
+    note: clean(m.remarque, 200),
+  }))
+  for (const m of list) {
+    if (!m.key || !m.name) return { ok: false, error: 'Nom manquant' }
+    const valid =
+      menu.entrees.includes(m.choice[0]) && menu.plats.includes(m.choice[1]) && menu.accompagnements.includes(m.choice[2])
+    if (!m.noMeal && !valid) return { ok: false, error: 'Choix non reconnu' }
+  }
+
+  const sheet = book.getSheetByName(CHOICES_TAB)
+  for (const m of list) {
+    if (m.noMeal) {
+      freeRows(sheet, m.key)
+      continue
+    }
+    for (const row of ensureRows(sheet, m.key, m.name)) {
+      sheet.getRange(row, 2, 1, 4).setValues([[...m.choice, m.note]])
+    }
+  }
+  return { ok: true }
+}
+
+function readMenu(book) {
+  const sheet = book.getSheetByName(MENU_TAB)
+  const values = sheet.getRange(FIRST_ROW, 1, sheet.getLastRow() - FIRST_ROW + 1, 5).getValues()
+  const column = (c) => values.map((r) => String(r[c]).trim()).filter(Boolean)
+  return { entrees: column(0), plats: column(1), accompagnements: column(2), misesEnBouche: column(3), boissons: column(4) }
+}
+
+function readRows(sheet) {
+  return sheet.getRange(FIRST_ROW, 1, sheet.getMaxRows() - FIRST_ROW + 1, COL_KEY).getValues()
+}
+
+// Lignes portant cette clé (deux enfants inscrits sous un seul nom partagent la même clé).
+function rowsWithKey(rows, key) {
+  return rows.flatMap((r, i) => (r[COL_KEY - 1] === key ? [i + FIRST_ROW] : []))
+}
+
+// Renvoie les lignes de la personne ; à défaut reprend une ligne saisie à la main
+// à son nom, puis la première ligne libre, puis en ajoute une.
+function ensureRows(sheet, key, name) {
+  const rows = readRows(sheet)
+  const found = rowsWithKey(rows, key)
+  if (found.length) return found
+
+  let i = rows.findIndex((r) => !r[COL_KEY - 1] && r[COL_NAME - 1] && plain(r[COL_NAME - 1]) === plain(name))
+  if (i === -1) i = rows.findIndex((r) => !r[COL_KEY - 1] && !r[COL_NAME - 1])
+  let row = i + FIRST_ROW
+  if (i === -1) {
+    const last = sheet.getMaxRows()
+    sheet.insertRowAfter(last)
+    row = last + 1
+    sheet.getRange(last, 1, 1, COL_KEY).copyTo(sheet.getRange(row, 1, 1, COL_KEY))
+    clearRow(sheet, row)
+  }
+  sheet.getRange(row, COL_NAME).setValue(name)
+  sheet.getRange(row, COL_KEY).setValue(key)
+  return [row]
+}
+
+function freeRows(sheet, key) {
+  rowsWithKey(readRows(sheet), key).forEach((row) => clearRow(sheet, row))
+}
+
+// La colonne « Réponse » contient une formule : on n'y touche pas.
+function clearRow(sheet, row) {
+  sheet.getRange(row, COL_NAME, 1, COL_NOTE).clearContent()
+  sheet.getRange(row, COL_KEY).clearContent()
+}
+
+// ——— Outils ———
+
+// Un texte commençant par = + - @ serait lu comme une formule par Google Sheets.
+function clean(text, max) {
+  return String(text || '').replace(/\s+/g, ' ').replace(/^[\s=+\-@']+/, '').trim().slice(0, max)
+}
+
+function cleanKey(key) {
+  return clean(key, 80).toLowerCase()
+}
+
+function plain(text) {
+  return String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 }
 
 function reply(obj) {
