@@ -86,6 +86,8 @@ export const GUESTS = {
   'abbe-gilles': { name: 'Abbé Gilles HOUENOU', salutation: 'Cher' },
   'abbe-alexandre': { name: 'Abbé Alexandre HOUNTANGNI', salutation: 'Cher' },
   'abbe-yannick': { name: 'Abbé Yannick Kévin AKPAOKA', salutation: 'Cher' },
+  // Couple fictif pour essayer le site : à retirer avant le mariage
+  'couple-test': { name: 'Malko TEST et Malka TEST', salutation: 'Chers' },
 }
 
 // Dress code : texte de la section et suggestions sous chaque silhouette
