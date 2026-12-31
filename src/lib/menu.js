@@ -22,9 +22,9 @@ function saveMenus(menus) {
   }
 }
 
-// Enregistre le choix d'une seule personne, sans toucher à ceux des autres.
-export function saveMenu(key, choice) {
-  saveMenus({ ...readMenus(), [key]: choice })
+// Enregistre les choix envoyés, sans toucher à ceux des autres personnes.
+export function mergeMenus(choices) {
+  saveMenus({ ...readMenus(), ...choices })
 }
 
 // Une personne devenue absente perd sa ligne dans la feuille : on oublie aussi son choix ici.
@@ -58,11 +58,11 @@ export function sidesFor(menu, plat) {
   return own.length ? own : menu.accompagnements.filter((a) => !menu.reserves[a])
 }
 
-export async function sendMenu(menu) {
+export async function sendMenus(menus) {
   const res = await fetch(RSVP.endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'menu', menus: [menu] }),
+    body: JSON.stringify({ action: 'menu', menus }),
   })
   const data = await res.json()
   if (!data.ok) throw new Error(data.error)

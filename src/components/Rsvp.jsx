@@ -23,7 +23,6 @@ const PEOPLE = GUEST ? GUEST.people : null
 const MULTI = PEOPLE && PEOPLE.length > 1
 // La personne qui consulte la page d'abord, l'autre ensuite
 const ORDERED = PEOPLE && ME ? [ME, ...PEOPLE.filter((p) => p !== ME)] : PEOPLE
-const isPartner = (p) => !!ME && p !== ME
 const STORAGE_KEY = `rsvp:${GUEST_KEY || 'general'}`
 const CHILDREN_KEY = `${STORAGE_KEY}:enfants`
 const MAX_CHILDREN = 8
@@ -268,7 +267,7 @@ export default function Rsvp() {
   if (GUEST.hosts) {
     return (
       <div className="mx-auto max-w-sm text-center">
-        <MenuChoice diners={ORDERED.map((p) => ({ key: personKey(p), name: p, partner: isPartner(p) }))} />
+        <MenuChoice diners={ORDERED.map((p) => ({ key: personKey(p), name: p }))} />
       </div>
     )
   }
@@ -286,7 +285,7 @@ export default function Rsvp() {
         : 'Vos réponses sont bien enregistrées. Nous avons hâte de célébrer ce jour avec vous.'
 
     const diners = [
-      ...ORDERED.filter((p) => answers[p] === 'yes').map((p) => ({ key: personKey(p), name: p, partner: isPartner(p) })),
+      ...ORDERED.filter((p) => answers[p] === 'yes').map((p) => ({ key: personKey(p), name: p })),
       ...(MULTI && anyYes ? savedChildren : []).map((c) => ({ key: childKey(c), name: c, child: true })),
     ]
 
@@ -339,7 +338,7 @@ export default function Rsvp() {
     return (
       <div className="mx-auto max-w-sm text-center">
         {intro}
-        <p className="mt-5 font-serif text-base italic text-ink-soft">Chacun peut répondre depuis son propre téléphone, ou l’un de vous pour les deux.</p>
+        <p className="mt-5 font-serif text-base italic text-ink-soft">Répondez ensemble ici, ou chacun depuis son propre téléphone.</p>
         <div className="mx-auto mt-2 max-w-xs rounded-[6px] bg-ivory/60 px-4 ring-1 ring-gold/30">
           {ORDERED.map((p) => (
             <PersonChoice key={p} name={p} value={draft[p]} disabled={sending} onChange={(v) => setDraft((d) => ({ ...d, [p]: v }))} />
